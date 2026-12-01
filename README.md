@@ -2,6 +2,10 @@
 
 A morning view of requests, error rate, and recorded cost across eight services. Choose a 7-, 14-, or 30-day reporting window, then rank services by error rate or error count. Select a bar or pick a date to open the records for that day. The reporting window, ranking, service, and selected day can all be bookmarked.
 
+## Live dashboard
+
+Open the [GitHub Pages demo](https://adx119.github.io/safeai-service-usage/). The Pages build bundles the cleaned snapshot as a static JSON file. GitHub Actions runs the tests and publishes the dashboard on pushes to main. Run `npm run build:pages` to generate the same files locally in `dist/`.
+
 ## Run locally
 
 With Node.js 24 or newer, run `npm start` and open [the dashboard](http://127.0.0.1:3000). Run `npm test` to check data cleanup and metrics. The project has no dependencies to install.

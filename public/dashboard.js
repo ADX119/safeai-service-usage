@@ -367,7 +367,8 @@ async function load() {
   byId('retry').hidden = true;
   text('state-message', 'Loading usage data…');
   try {
-    const response = await fetch('/api/usage');
+    const source = document.querySelector('meta[name="usage-source"]').content;
+    const response = await fetch(source);
     if (!response.ok) throw new Error('Usage API returned ' + response.status);
     usage = await response.json();
     renderQuality(usage);

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
-import { cleanUsage } from './usage.js';
+import { loadUsageSnapshot } from './usage.js';
 
 function makeRoute(type, content) {
   const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
@@ -29,8 +29,7 @@ async function start() {
     throw new Error('PORT must be an integer between 0 and 65535.');
   }
 
-  const source = await readFile(new URL('./data/service-usage.json', import.meta.url), 'utf8');
-  const usage = cleanUsage(JSON.parse(source.replace(/^\uFEFF/, '')));
+  const usage = await loadUsageSnapshot();
   const routes = new Map([
     ['/api/usage', makeRoute('application/json', JSON.stringify(usage))],
   ]);

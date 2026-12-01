@@ -1,3 +1,10 @@
+import { readFile } from 'node:fs/promises';
+
+export async function loadUsageSnapshot() {
+  const source = await readFile(new URL('./data/service-usage.json', import.meta.url), 'utf8');
+  return cleanUsage(JSON.parse(source.replace(/^\uFEFF/, '')));
+}
+
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
 
 function validDay(value) {
