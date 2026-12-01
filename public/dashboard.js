@@ -1,23 +1,33 @@
-import { countCalendarDays, dailyErrorRates, largestWeeklyRise, selectUsage, summarize } from './metrics.js';
+import { countCalendarDays, dailyErrorRates, largestWeeklyRise, recentDateRange, selectUsage, sortServiceSummaries, summarize } from './metrics.js';
 
 const byId = (id) => document.getElementById(id);
 const integer = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const axisPercent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+const approximate = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const withYear = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const pageSize = 20;
 const dayMs = 86_400_000;
 const select = byId('service');
+const rankPicker = byId('rank');
+const periodPicker = byId('period');
+const dayPicker = byId('record-day');
+const trendPlot = byId('trend-plot');
 const daily = byId('daily');
 const comparison = byId('comparison');
 
 let usage;
+let snapshotRecords;
+let filters;
+let range;
 let summaries;
+let orderedServices;
 let all;
-let selected = null;
 let visible;
+let chartDays;
+let dailyRows;
 let page = 0;
 
 const asDate = (date) => new Date(date + 'T00:00:00Z');
@@ -44,30 +54,76 @@ function cell(value, { heading = false, numeric = false, className = '' } = {}) 
   return element;
 }
 
-function serviceUrl(service) {
+function filterUrl({ service, days, rank, date }) {
   const url = new URL(location.href);
-  if (service) url.searchParams.set('service', service);
-  else url.searchParams.delete('service');
+  for (const [name, value] of [
+    ['service', service], ['days', days === 30 ? '' : days],
+    ['rank', rank === 'rate' ? '' : rank], ['date', date],
+  ]) {
+    if (value) url.searchParams.set(name, value);
+    else url.searchParams.delete(name);
+  }
   return url;
 }
 
-function readSelection() {
-  const service = new URLSearchParams(location.search).get('service');
-  return summaries.has(service) ? service : '';
+function readFilters() {
+  const params = new URLSearchParams(location.search);
+  return {
+    service: params.get('service') ?? '',
+    days: Number(params.get('days') ?? 30),
+    rank: params.get('rank') ?? 'rate',
+    date: params.get('date') ?? '',
+  };
+}
+
+function normalizeFilters({ service, days, rank, date }) {
+  if (!usage.services.includes(service)) service = '';
+  if (![7, 14, 30].includes(days)) days = 30;
+  if (rank !== 'errors') rank = 'rate';
+
+  const period = recentDateRange(usage.dateRange, days);
+  const parsed = new Date(date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < period.start || date > period.end
+    || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) date = '';
+  return { service, days, rank, date };
 }
 
 function renderNavigation() {
-  select.replaceChildren(new Option('All services', ''), ...[...summaries.keys()].map((service) => new Option(service, service)));
-  const entries = ['', ...summaries.keys()];
-  const links = entries.map((service) => {
+  const names = orderedServices.map(([service]) => service);
+  select.replaceChildren(new Option('All services', ''), ...names.map((service) => new Option(service, service)));
+  const links = ['', ...names].map((service) => {
     const link = node('a', node('span', service || 'All services', 'service-name'), 'service-link');
-    link.href = serviceUrl(service);
     link.dataset.service = service;
-    if (!service) link.classList.add('overview');
-    if (service) link.append(node('span', displayRate(summaries.get(service).total.errorRate), 'service-rate'));
+    if (!service) {
+      link.classList.add('overview');
+      return link;
+    }
+    const { total, records } = summaries.get(service);
+    const value = filters.rank === 'rate' ? displayRate(total.errorRate)
+      : records.length ? integer.format(total.errors) : '—';
+    link.append(node('span', value, 'service-rate'));
     return link;
   });
   byId('service-links').replaceChildren(...links);
+}
+
+function syncNavigation() {
+  const { service } = filters;
+  select.value = service;
+  rankPicker.value = filters.rank;
+  periodPicker.querySelector('[value="' + filters.days + '"]').checked = true;
+
+  for (const link of byId('service-links').children) {
+    link.href = filterUrl({ ...filters, service: link.dataset.service });
+    if (link.dataset.service === service) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+
+  const insightLink = byId('insight-link');
+  const flaggedService = insightLink.dataset.service;
+  byId('insight').hidden = !flaggedService || Boolean(service && service !== flaggedService);
+  insightLink.hidden = Boolean(service);
+  if (flaggedService) insightLink.href = filterUrl({ ...filters, service: flaggedService, date: '' });
 }
 
 function renderInsight() {
@@ -78,56 +134,82 @@ function renderInsight() {
   const currentRange = formatRange(day, rise.currentStart, rise.end);
   text('insight-title', rise.service + ' error rate rose from ' + displayRate(rise.previous.errorRate)
     + ' to ' + displayRate(rise.current.errorRate));
+  text('insight-impact', 'About ' + approximate.format(rise.excessErrors)
+    + ' more errors than if the prior week’s rate had held.');
   text('insight-detail', previousRange + ' vs ' + currentRange + ' · +'
     + (rise.increase * 100).toFixed(2) + ' percentage points');
   const link = byId('insight-link');
-  link.href = serviceUrl(rise.service);
   link.dataset.service = rise.service;
   link.textContent = 'Inspect ' + rise.service;
 }
 
 function renderTrend(records) {
-  const days = dailyErrorRates(records, usage.dateRange.start, usage.dateRange.end);
-  const peak = days.reduce((highest, current) => {
+  chartDays = dailyErrorRates(records, range.start, range.end);
+  const peak = chartDays.reduce((highest, current) => {
     if (current.errorRate === null) return highest;
     return highest === null || current.errorRate > highest.errorRate ? current : highest;
   }, null);
-  const chart = byId('trend-plot');
-  chart.hidden = !peak;
   byId('trend-unavailable').hidden = Boolean(peak);
-  byId('trend-note').hidden = !peak || days.every(({ errorRate }) => errorRate !== null);
+  byId('trend-note').hidden = !peak || chartDays.every(({ errorRate }) => errorRate !== null);
   text('trend-peak', peak ? 'Peak ' + displayRate(peak.errorRate) + ' on ' + formatDay(peak.date) : '');
-  chart.replaceChildren();
-  if (!peak) return;
 
-  const high = Math.max(0.01, Math.ceil(peak.errorRate * 100) / 100);
+  const high = Math.max(0.01, Math.ceil((peak?.errorRate ?? 0) * 100) / 100);
   const axisY = node('div', '', 'axis-y');
   axisY.append(...[high, high / 2, 0].map((value) => node('span', axisPercent.format(value))));
   const plot = node('div', '', 'plot');
-  plot.style.setProperty('--count', days.length);
-  plot.append(...days.map(({ date, errorRate }) => {
-    const bar = node('span', '', 'bar');
+  plot.setAttribute('role', 'group');
+  plot.setAttribute('aria-label', 'Select a day to view its records');
+  plot.style.setProperty('--count', chartDays.length);
+  plot.append(...chartDays.map(({ date, errorRate }) => {
+    const target = node('button', '', 'bar-target');
     const known = errorRate !== null;
-    bar.title = formatDay(date) + ' · ' + (known ? displayRate(errorRate) : 'No measurable rate');
+    const description = formatDay(date) + ' · ' + (known ? displayRate(errorRate) : 'No measurable rate');
+    target.type = 'button';
+    target.dataset.date = date;
+    target.title = description;
+    target.setAttribute('aria-label', description + '. View records');
+    target.setAttribute('aria-controls', 'daily');
+    const bar = node('span', '', 'bar');
+    bar.setAttribute('aria-hidden', 'true');
     if (known) bar.style.setProperty('--height', 100 * errorRate / high + '%');
     else bar.classList.add('gap');
-    if (date === peak.date) bar.classList.add('peak');
-    return bar;
+    if (date === peak?.date) bar.classList.add('peak');
+    target.append(bar);
+    return target;
   }));
   const axisX = node('div', '', 'axis-x');
-  axisX.append(node('span', formatDay(days[0].date)));
-  if (days.length > 1) axisX.append(node('span', formatDay(days.at(-1).date)));
-  for (const part of [axisY, plot, axisX]) part.setAttribute('aria-hidden', 'true');
-  chart.append(axisY, plot, axisX);
-  chart.setAttribute('aria-label', 'Weighted daily error rates, ' + formatRange(day, days[0].date, days.at(-1).date)
-    + '. Peak ' + displayRate(peak.errorRate) + ' on ' + formatDay(peak.date) + '.');
+  axisX.append(node('span', formatDay(chartDays[0].date)));
+  if (chartDays.length > 1) axisX.append(node('span', formatDay(chartDays.at(-1).date)));
+  axisY.setAttribute('aria-hidden', 'true');
+  axisX.setAttribute('aria-hidden', 'true');
+  trendPlot.replaceChildren(axisY, plot, axisX);
+  dayPicker.replaceChildren(new Option('All days', ''), ...chartDays.toReversed()
+    .map(({ date }) => new Option(formatDay(date), date)));
+}
+
+function syncDayControls() {
+  const { date } = filters;
+  dayPicker.value = date;
+  const current = chartDays.find((item) => item.date === date);
+  text('day-status', current
+    ? formatDay(date) + ' · ' + (current.errorRate === null ? 'No measurable rate' : displayRate(current.errorRate) + ' error rate')
+    : '');
+  const tabStop = date || chartDays.at(-1).date;
+  for (const button of trendPlot.querySelectorAll('.bar-target')) {
+    button.tabIndex = button.dataset.date === tabStop ? 0 : -1;
+    button.setAttribute('aria-pressed', button.dataset.date === date);
+  }
 }
 
 function renderDaily() {
   if (!daily.open) return;
   const start = page * pageSize;
-  const end = Math.min(start + pageSize, visible.records.length);
-  const rows = visible.records.slice(start, end).map((record) => {
+  const end = Math.min(start + pageSize, dailyRows.length);
+  byId('daily-empty').hidden = dailyRows.length > 0;
+  byId('daily-scroll').hidden = !dailyRows.length;
+  text('daily-empty', filters.date ? 'No records for ' + formatDay(filters.date) + '.' : 'No records in this period.');
+
+  const rows = dailyRows.slice(start, end).map((record) => {
     const row = document.createElement('tr');
     row.append(
       cell(formatDay(record.date), { heading: true }),
@@ -143,23 +225,23 @@ function renderDaily() {
   });
   byId('daily-rows').replaceChildren(...rows);
   byId('daily-scroll').scrollTop = 0;
-  byId('pagination').hidden = visible.records.length <= pageSize;
-  text('page-range', integer.format(start + 1) + '–' + integer.format(end) + ' of ' + integer.format(visible.records.length));
+  byId('pagination').hidden = dailyRows.length <= pageSize;
+  text('page-range', end ? integer.format(start + 1) + '–' + integer.format(end) + ' of ' + integer.format(dailyRows.length) : '');
   byId('previous').setAttribute('aria-disabled', start === 0);
-  byId('next').setAttribute('aria-disabled', end === visible.records.length);
+  byId('next').setAttribute('aria-disabled', end === dailyRows.length);
 }
 
 function renderComparison() {
   if (!comparison.open || byId('services-rows').children.length) return;
-  const span = countCalendarDays(usage.dateRange.start, usage.dateRange.end);
-  const rows = [...summaries].map(([service, { records, total }]) => {
+  const span = countCalendarDays(range.start, range.end);
+  const rows = orderedServices.map(([service, { records, total }]) => {
     const row = document.createElement('tr');
     const cost = cell(displayCost(total.costCents), { numeric: true });
     if (total.costRows && total.costRows < records.length) cost.append(' ', node('span', 'Partial', 'partial'));
     row.append(
       cell(service, { heading: true }),
-      cell(integer.format(total.requests), { numeric: true }),
-      cell(integer.format(total.errors), { numeric: true }),
+      cell(records.length ? integer.format(total.requests) : '—', { numeric: true }),
+      cell(records.length ? integer.format(total.errors) : '—', { numeric: true }),
       cell(displayRate(total.errorRate), { numeric: true }),
       cost,
       cell(total.days + ' / ' + span, { numeric: true, className: total.days < span ? 'partial' : '' }),
@@ -169,25 +251,11 @@ function renderComparison() {
   byId('services-rows').replaceChildren(...rows);
 }
 
-function renderSelection(service) {
-  if (selected === service) return;
-  selected = service;
+function renderView() {
+  const { service } = filters;
   visible = summaries.get(service) ?? all;
-  page = 0;
-  select.value = service;
-
-  const insightLink = byId('insight-link');
-  const flaggedService = insightLink.dataset.service;
-  byId('insight').hidden = !flaggedService || Boolean(service && service !== flaggedService);
-  insightLink.hidden = Boolean(service);
-
-  for (const link of byId('service-links').children) {
-    if (link.dataset.service === service) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-
   const { records, total } = visible;
-  const span = countCalendarDays(usage.dateRange.start, usage.dateRange.end);
+  const span = countCalendarDays(range.start, range.end);
   text('view-title', service || 'All services');
   text('view-coverage', total.days === span
     ? integer.format(total.days) + (total.days === 1 ? ' day reported' : ' days reported')
@@ -202,10 +270,7 @@ function renderSelection(service) {
     ? 'Partial · ' + integer.format(total.costRows) + ' of ' + integer.format(records.length) + ' priced'
     : '');
   byId('cost-detail').classList.toggle('partial', partial);
-  text('row-count', integer.format(records.length));
-  text('filter-status', (service || 'All services') + ', ' + integer.format(records.length) + ' daily records.');
   renderTrend(records);
-  renderDaily();
 }
 
 function renderQuality({ records, services, dateRange, quality }) {
@@ -244,10 +309,57 @@ function renderQuality({ records, services, dateRange, quality }) {
   byId('quality').hidden = !notes.length;
 }
 
-function changeService(service) {
-  if (service === selected) return;
-  history.pushState(null, '', serviceUrl(service));
-  renderSelection(service);
+function applyFilters(input, push = false) {
+  const next = normalizeFilters(input);
+  const periodChanged = next.days !== filters?.days;
+  const viewChanged = periodChanged || next.service !== filters?.service;
+  const orderChanged = periodChanged || next.rank !== filters?.rank;
+  const dateChanged = next.date !== filters?.date;
+  if (!viewChanged && !orderChanged && !dateChanged) return;
+
+  filters = next;
+  if (push) history.pushState(null, '', filterUrl(filters));
+
+  if (periodChanged) {
+    range = recentDateRange(usage.dateRange, filters.days);
+    const records = snapshotRecords.filter(({ date }) => date >= range.start && date <= range.end);
+    all = { records, total: summarize(records) };
+    summaries = new Map(usage.services.map((service) => {
+      const rows = selectUsage(records, service);
+      return [service, { records: rows, total: summarize(rows) }];
+    }));
+    text('date-range', formatRange(withYear, range.start, range.end));
+  }
+  if (orderChanged) {
+    orderedServices = sortServiceSummaries(summaries, filters.rank);
+    renderNavigation();
+    byId('services-rows').replaceChildren();
+    const sortHeaders = [['compare-errors', 'errors'], ['compare-rate', 'rate']];
+    for (const [id, method] of sortHeaders) {
+      const header = byId(id);
+      if (method === filters.rank) header.setAttribute('aria-sort', 'descending');
+      else header.removeAttribute('aria-sort');
+    }
+    renderComparison();
+  }
+
+  syncNavigation();
+  if (viewChanged) renderView();
+  if (viewChanged || dateChanged) {
+    page = 0;
+    dailyRows = filters.date ? visible.records.filter(({ date }) => date === filters.date) : visible.records;
+    const count = integer.format(dailyRows.length);
+    text('row-count', filters.date ? formatDay(filters.date) + ' · ' + count : count);
+    text('filter-status', (filters.service || 'All services') + ', ' + count + ' daily records.');
+    syncDayControls();
+    if (dateChanged && filters.date) daily.open = true;
+    renderDaily();
+  }
+}
+
+function chooseDay(date) {
+  applyFilters({ ...filters, date }, true);
+  if (date) daily.open = true;
 }
 
 async function load() {
@@ -264,20 +376,10 @@ async function load() {
       return;
     }
 
-    const records = usage.records.toSorted((a, b) => b.date.localeCompare(a.date));
-    all = { records, total: summarize(records) };
-    const sorted = usage.services.map((service) => {
-      const rows = selectUsage(records, service);
-      return [service, { records: rows, total: summarize(rows) }];
-    }).sort(([a, aUsage], [b, bUsage]) =>
-      (bUsage.total.errorRate ?? -1) - (aUsage.total.errorRate ?? -1) || a.localeCompare(b),
-    );
-    summaries = new Map(sorted);
-    renderNavigation();
+    snapshotRecords = usage.records.toSorted((a, b) => b.date.localeCompare(a.date));
     renderInsight();
-    renderSelection(readSelection());
-    text('date-range', formatRange(withYear, usage.dateRange.start, usage.dateRange.end));
-    byId('date-range').hidden = false;
+    applyFilters(readFilters());
+    byId('period-tools').hidden = false;
     byId('state').hidden = true;
     byId('dashboard').hidden = false;
   } catch {
@@ -290,15 +392,40 @@ byId('dashboard').addEventListener('click', (event) => {
   const link = event.target.closest('a[data-service]');
   if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  changeService(link.dataset.service);
-  if (link.id === 'insight-link') byId('view-title').focus();
+  const isAlert = link.id === 'insight-link';
+  applyFilters({ ...filters, service: link.dataset.service, date: isAlert ? '' : filters.date }, true);
+  if (isAlert) byId('view-title').focus();
 });
 window.addEventListener('popstate', () => {
-  if (summaries) renderSelection(readSelection());
+  if (filters) applyFilters(readFilters());
 });
-select.addEventListener('change', () => changeService(select.value));
+select.addEventListener('change', () => applyFilters({ ...filters, service: select.value }, true));
+rankPicker.addEventListener('change', () => applyFilters({ ...filters, rank: rankPicker.value }, true));
+periodPicker.addEventListener('change', (event) => applyFilters({ ...filters, days: Number(event.target.value) }, true));
+dayPicker.addEventListener('change', () => chooseDay(dayPicker.value));
+trendPlot.addEventListener('click', (event) => {
+  const button = event.target.closest('.bar-target');
+  if (button) chooseDay(button.dataset.date);
+});
+trendPlot.addEventListener('keydown', (event) => {
+  const { key, target } = event;
+  if (!target.matches('.bar-target')) return;
+  const destination = {
+    ArrowLeft: target.previousElementSibling,
+    ArrowRight: target.nextElementSibling,
+    Home: target.parentElement.firstElementChild,
+    End: target.parentElement.lastElementChild,
+  };
+  if (!Object.hasOwn(destination, key)) return;
+  event.preventDefault();
+  const next = destination[key];
+  if (!next) return;
+  target.tabIndex = -1;
+  next.tabIndex = 0;
+  next.focus();
+});
 daily.addEventListener('toggle', () => {
-  if (visible) renderDaily();
+  if (dailyRows) renderDaily();
 });
 comparison.addEventListener('toggle', () => {
   if (summaries) renderComparison();

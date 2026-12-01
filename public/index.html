@@ -13,7 +13,15 @@
   <main class="shell">
     <header class="page-header">
       <h1>Service usage</h1>
-      <p class="date-range" id="date-range" hidden></p>
+      <div class="period-tools" id="period-tools" hidden>
+        <p class="date-range" id="date-range"></p>
+        <fieldset class="period-options" id="period">
+          <legend class="sr-only">Reporting period</legend>
+          <label><input class="sr-only" type="radio" name="days" value="7"><span>7 days</span></label>
+          <label><input class="sr-only" type="radio" name="days" value="14"><span>14 days</span></label>
+          <label><input class="sr-only" type="radio" name="days" value="30"><span>30 days</span></label>
+        </fieldset>
+      </div>
     </header>
 
     <noscript><p class="state">Enable JavaScript to view service usage.</p></noscript>
@@ -27,23 +35,27 @@
       <aside class="insight" id="insight" aria-labelledby="insight-title" hidden>
         <div>
           <h2 id="insight-title"></h2>
+          <p class="insight-impact" id="insight-impact"></p>
           <p id="insight-detail"></p>
         </div>
         <a id="insight-link" class="button" data-service=""></a>
       </aside>
 
       <div class="workspace">
-        <nav class="service-nav" aria-label="Filter by service">
-          <div class="service-nav-header"><span>Services</span><span>Error rate</span></div>
-          <div id="service-links" class="service-links"></div>
-        </nav>
-
-        <div class="mobile-filter">
-          <label for="service">Service</label>
-          <div class="select-wrap">
+        <aside class="service-nav" aria-label="Services">
+          <div class="mobile-filter">
+            <label for="service">Service</label>
             <select id="service"><option value="">All services</option></select>
           </div>
-        </div>
+          <div class="rank-control">
+            <label for="rank">Rank by</label>
+            <select id="rank">
+              <option value="rate">Error rate</option>
+              <option value="errors">Error count</option>
+            </select>
+          </div>
+          <nav id="service-links" class="service-links" aria-label="Select service"></nav>
+        </aside>
 
         <section class="service-view" aria-labelledby="view-title">
           <div class="view-heading">
@@ -73,9 +85,14 @@
               <h3 id="trend-title">Daily error rate</h3>
               <p id="trend-peak"></p>
             </div>
-            <div id="trend-plot" class="chart" role="img"></div>
+            <div id="trend-plot" class="chart" aria-describedby="trend-peak"></div>
             <p id="trend-unavailable" class="trend-note" hidden>No days in this period have a measurable error rate.</p>
-            <p id="trend-note" class="trend-note" hidden>Missing bars indicate days without a measurable error rate.</p>
+            <p id="trend-note" class="trend-note" hidden>Dotted marks indicate days without a measurable error rate.</p>
+            <div class="date-control">
+              <label for="record-day">Records for</label>
+              <select id="record-day" aria-controls="daily"><option value="">All days</option></select>
+              <p id="day-status" role="status"></p>
+            </div>
           </section>
 
           <details id="daily" class="disclosure">
@@ -91,6 +108,7 @@
                   <button type="button" class="button" id="next">Next</button>
                 </div>
               </div>
+              <p id="daily-empty" class="daily-empty" hidden></p>
               <div class="table-scroll" id="daily-scroll" role="region" aria-label="Daily records table" tabindex="0">
                 <table>
                   <thead>
@@ -119,8 +137,8 @@
                   <tr>
                     <th scope="col">Service</th>
                     <th scope="col" class="numeric">Requests</th>
-                    <th scope="col" class="numeric">Errors</th>
-                    <th scope="col" class="numeric">Error rate</th>
+                    <th scope="col" class="numeric" id="compare-errors">Errors</th>
+                    <th scope="col" class="numeric" id="compare-rate">Error rate</th>
                     <th scope="col" class="numeric">Recorded cost</th>
                     <th scope="col" class="numeric">Days reported</th>
                   </tr>

@@ -54,7 +54,8 @@ export function largestWeeklyRise(records, services, end) {
 
     const increase = current.errorRate - previous.errorRate;
     if (increase >= 0.005 && (!largest || increase > largest.increase)) {
-      largest = { service, previous, current, increase, start, currentStart, end };
+      const excessErrors = Math.round(current.errors - current.requests * previous.errorRate);
+      largest = { service, previous, current, increase, excessErrors, start, currentStart, end };
     }
   }
   return largest;
@@ -79,4 +80,17 @@ export function dailyErrorRates(records, start, end) {
     days.push({ date, errorRate: total?.requests ? total.errors / total.requests : null });
   }
   return days;
+}
+
+export function recentDateRange({ start, end }, days) {
+  const first = Math.max(Date.parse(start), Date.parse(end) - (days - 1) * dayMs);
+  return { start: new Date(first).toISOString().slice(0, 10), end };
+}
+
+export function sortServiceSummaries(entries, rank) {
+  const score = ({ records, total }) => {
+    if (!records.length) return -1;
+    return rank === 'errors' ? total.errors : (total.errorRate ?? -1);
+  };
+  return [...entries].sort(([a, aUsage], [b, bUsage]) => score(bUsage) - score(aUsage) || a.localeCompare(b));
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cleanUsage } from '../usage.js';
-import { dailyErrorRates, largestWeeklyRise, selectUsage, summarize } from '../public/metrics.js';
+import { dailyErrorRates, largestWeeklyRise, recentDateRange, selectUsage, sortServiceSummaries, summarize } from '../public/metrics.js';
 
 const source = JSON.parse(readFileSync(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
 const sample = {
@@ -81,6 +81,7 @@ test('metrics weight counts, keep known zeroes, and compare complete weeks', () 
   assert.equal(rise.service, 'search');
   assert.equal(rise.previous.errorRate, 13_495 / 1_605_568);
   assert.equal(rise.current.errorRate, 42_156 / 1_564_182);
+  assert.equal(rise.excessErrors, 29_009);
 
   const search = selectUsage(records, 'search');
   assert.equal(largestWeeklyRise(search.filter((row) => row.date >= '2026-10-24'), ['search'], dateRange.end), null);
@@ -108,4 +109,30 @@ test('daily trends weight regions, leave reporting gaps, and cap the plotted win
   assert.equal(longRange.length, 30);
   assert.equal(longRange[0].date, '2026-03-01');
   assert.equal(longRange.at(-1).date, '2026-03-30');
+});
+
+test('reporting presets use calendar days and rank services by the chosen metric', () => {
+  const { records, services, dateRange } = cleanUsage(source);
+  const week = recentDateRange(dateRange, 7);
+  assert.deepEqual(week, { start: '2026-10-24', end: '2026-10-30' });
+  assert.deepEqual(recentDateRange(dateRange, 14), { start: '2026-10-17', end: '2026-10-30' });
+  assert.deepEqual(recentDateRange(dateRange, 30), dateRange);
+  const shortSnapshot = { start: '2026-10-30', end: '2026-11-02' };
+  assert.deepEqual(recentDateRange(shortSnapshot, 7), shortSnapshot);
+
+  const weeklyRows = records.filter(({ date }) => date >= week.start && date <= week.end);
+  assert.equal(weeklyRows.length, 56);
+  const summaries = services.map((service) => {
+    const rows = selectUsage(weeklyRows, service);
+    return [service, { records: rows, total: summarize(rows) }];
+  });
+  summaries.push(['missing', { records: [], total: summarize([]) }]);
+  const byRate = sortServiceSummaries(summaries, 'rate').map(([service]) => service);
+  const byCount = sortServiceSummaries(summaries, 'errors').map(([service]) => service);
+  assert.equal(byRate[0], 'search');
+  assert.equal(byCount[0], 'search');
+  assert(byRate.indexOf('reports') < byRate.indexOf('notifications'));
+  assert(byCount.indexOf('notifications') < byCount.indexOf('reports'));
+  assert.equal(byRate.at(-1), 'missing');
+  assert.equal(byCount.at(-1), 'missing');
 });
