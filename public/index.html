@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Review service traffic, reliability, and recorded cost in one dashboard.">
+  <title>Usage overview · Service operations</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Service operations</span>
+      </div>
+      <span class="date-range" id="date-range" hidden></span>
+    </div>
+  </header>
+
+  <main class="shell">
+    <div class="page-heading">
+      <h1>Usage overview</h1>
+      <div class="filter" id="filter" hidden>
+        <label for="service">Service</label>
+        <div class="select-wrap">
+          <select id="service"><option value="">All services</option></select>
+        </div>
+      </div>
+    </div>
+
+    <noscript><p class="state">Enable JavaScript to view this dashboard.</p></noscript>
+    <div class="state" id="state" hidden>
+      <p id="state-message" role="status"></p>
+      <button id="retry" type="button" hidden>Retry</button>
+    </div>
+
+    <div id="dashboard" hidden>
+      <p class="sr-only" id="filter-status" role="status"></p>
+      <section class="metrics" aria-label="Usage totals">
+        <div class="metric">
+          <h2>Total requests</h2>
+          <p class="metric-value" id="requests"></p>
+          <p class="metric-detail" id="requests-detail"></p>
+        </div>
+        <div class="metric">
+          <h2>Error rate</h2>
+          <p class="metric-value" id="error-rate"></p>
+          <p class="metric-detail" id="error-detail"></p>
+        </div>
+        <div class="metric">
+          <h2>Recorded cost</h2>
+          <p class="metric-value" id="cost"></p>
+          <p class="metric-detail" id="cost-detail"></p>
+        </div>
+      </section>
+
+      <aside class="insight" id="insight" aria-labelledby="insight-title" hidden>
+        <span class="insight-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="insight-title"></h2>
+          <p id="insight-detail"></p>
+        </div>
+      </aside>
+
+      <section class="panel" aria-labelledby="services-title">
+        <div class="panel-heading">
+          <h2 id="services-title">Service breakdown</h2>
+          <p>Ranked by error rate</p>
+        </div>
+        <div class="table-scroll" role="region" aria-label="Service breakdown table" tabindex="0">
+          <table class="services-table">
+            <thead>
+              <tr>
+                <th scope="col">Service</th>
+                <th scope="col" class="numeric">Requests</th>
+                <th scope="col" class="numeric">Errors</th>
+                <th scope="col" class="numeric">Error rate</th>
+                <th scope="col" class="numeric">Recorded cost</th>
+                <th scope="col" class="numeric">Days reported</th>
+              </tr>
+            </thead>
+            <tbody id="services-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <details class="panel daily">
+        <summary>
+          <span>Daily records</span>
+          <span class="row-count" id="row-count"></span>
+        </summary>
+        <div class="table-scroll" role="region" aria-label="Daily records table" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Service</th>
+                <th scope="col">Region</th>
+                <th scope="col" class="numeric">Requests</th>
+                <th scope="col" class="numeric">Errors</th>
+                <th scope="col" class="numeric">p95 (ms)</th>
+                <th scope="col" class="numeric">Recorded cost</th>
+              </tr>
+            </thead>
+            <tbody id="daily-rows"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <section class="quality" id="quality" aria-labelledby="quality-title" hidden>
+      <h2 id="quality-title">Data quality</h2>
+      <ul id="quality-notes"></ul>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,61 @@
+const dayMs = 86_400_000;
+
+export function selectUsage(records, service) {
+  return service ? records.filter((row) => row.service === service) : records;
+}
+
+export function summarize(records) {
+  let requests = 0;
+  let errors = 0;
+  let costCents = 0;
+  let costRows = 0;
+  const days = new Set();
+
+  for (const row of records) {
+    requests += row.requests;
+    errors += row.errors;
+    if (row.cost_usd !== null) {
+      costCents += Math.round(row.cost_usd * 100);
+      costRows += 1;
+    }
+    days.add(row.date);
+  }
+
+  return {
+    requests, errors,
+    errorRate: requests ? errors / requests : null,
+    costCents: costRows ? costCents : null,
+    costRows,
+    days: days.size,
+  };
+}
+
+export function countCalendarDays(start, end) {
+  return Math.round((Date.parse(end) - Date.parse(start)) / dayMs) + 1;
+}
+
+export function largestWeeklyRise(records, services, end) {
+  if (!end) return null;
+  const day = (daysAgo) => new Date(Date.parse(end) - daysAgo * dayMs).toISOString().slice(0, 10);
+  const start = day(13);
+  const currentStart = day(6);
+  const period = records.filter((row) => row.date >= start && row.date <= end);
+  let largest = null;
+
+  for (const service of services) {
+    const rows = selectUsage(period, service);
+    const regions = new Set(rows.map((row) => row.region));
+    // Clean records have one row per day and region, so the full grid has 14 rows per region.
+    if (!rows.length || rows.length !== 14 * regions.size) continue;
+
+    const previous = summarize(rows.filter((row) => row.date < currentStart));
+    const current = summarize(rows.filter((row) => row.date >= currentStart));
+    if (previous.requests < 1_000 || current.requests < 1_000) continue;
+
+    const increase = current.errorRate - previous.errorRate;
+    if (increase >= 0.005 && (!largest || increase > largest.increase)) {
+      largest = { service, previous, current, increase, start, currentStart, end };
+    }
+  }
+  return largest;
+}
