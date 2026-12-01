@@ -1,6 +1,27 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { cleanUsage } from './usage.js';
+
+function makeRoute(type, content) {
+  const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
+  return {
+    type: type + '; charset=utf-8',
+    body,
+    gzip: gzipSync(body),
+    etag: 'W/"' + createHash('sha256').update(body).digest('hex') + '"',
+  };
+}
+
+function acceptsGzip(header = '') {
+  const encodings = new Map(header.toLowerCase().split(',').map((item) => {
+    const [encoding, ...parameters] = item.trim().split(';');
+    const quality = parameters.map((value) => value.trim()).find((value) => value.startsWith('q='));
+    return [encoding.trim(), quality === undefined ? 1 : Number(quality.slice(2))];
+  }));
+  return (encodings.get('gzip') ?? encodings.get('*') ?? 0) > 0;
+}
 
 async function start() {
   const port = Number(process.env.PORT ?? 3000);
@@ -11,7 +32,7 @@ async function start() {
   const source = await readFile(new URL('./data/service-usage.json', import.meta.url), 'utf8');
   const usage = cleanUsage(JSON.parse(source.replace(/^\uFEFF/, '')));
   const routes = new Map([
-    ['/api/usage', ['application/json; charset=utf-8', JSON.stringify(usage)]],
+    ['/api/usage', makeRoute('application/json', JSON.stringify(usage))],
   ]);
   for (const [path, file, type] of [
     ['/', './public/index.html', 'text/html'],
@@ -19,8 +40,7 @@ async function start() {
     ['/dashboard.js', './public/dashboard.js', 'text/javascript'],
     ['/metrics.js', './public/metrics.js', 'text/javascript'],
   ]) {
-    const body = await readFile(new URL(file, import.meta.url));
-    routes.set(path, [type + '; charset=utf-8', body]);
+    routes.set(path, makeRoute(type, await readFile(new URL(file, import.meta.url))));
   }
 
   const server = createServer((request, response) => {
@@ -34,8 +54,22 @@ async function start() {
       response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
       return;
     }
-    const [type, body] = route;
-    response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body) });
+    response.setHeader('Cache-Control', 'no-cache');
+    response.setHeader('ETag', route.etag);
+    response.setHeader('Vary', 'Accept-Encoding');
+    const validators = request.headers['if-none-match']?.split(',') ?? [];
+    if (validators.some((value) => {
+      const tag = value.trim();
+      return tag === '*' || tag.replace(/^W\//, '') === route.etag.slice(2);
+    })) {
+      response.writeHead(304).end();
+      return;
+    }
+
+    const encoded = acceptsGzip(request.headers['accept-encoding']);
+    const body = encoded ? route.gzip : route.body;
+    if (encoded) response.setHeader('Content-Encoding', 'gzip');
+    response.writeHead(200, { 'Content-Type': route.type, 'Content-Length': body.length });
     response.end(request.method === 'HEAD' ? undefined : body);
   });
 

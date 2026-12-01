@@ -59,3 +59,24 @@ export function largestWeeklyRise(records, services, end) {
   }
   return largest;
 }
+
+export function dailyErrorRates(records, start, end) {
+  const last = Date.parse(end);
+  const first = Math.max(Date.parse(start), last - 29 * dayMs);
+  const totals = new Map();
+
+  for (const { date, requests, errors } of records) {
+    const total = totals.get(date) ?? { requests: 0, errors: 0 };
+    total.requests += requests;
+    total.errors += errors;
+    totals.set(date, total);
+  }
+
+  const days = [];
+  for (let time = first; time <= last; time += dayMs) {
+    const date = new Date(time).toISOString().slice(0, 10);
+    const total = totals.get(date);
+    days.push({ date, errorRate: total?.requests ? total.errors / total.requests : null });
+  }
+  return days;
+}

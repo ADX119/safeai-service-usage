@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cleanUsage } from '../usage.js';
-import { largestWeeklyRise, selectUsage, summarize } from '../public/metrics.js';
+import { dailyErrorRates, largestWeeklyRise, selectUsage, summarize } from '../public/metrics.js';
 
 const source = JSON.parse(readFileSync(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
 const sample = {
@@ -89,4 +89,23 @@ test('metrics weight counts, keep known zeroes, and compare complete weeks', () 
   assert.equal(largestWeeklyRise(mixedRegions, ['search'], dateRange.end), null);
   const lowVolume = search.map((row) => ({ ...row, requests: 100, errors: row.date < '2026-10-24' ? 1 : 10 }));
   assert.equal(largestWeeklyRise(lowVolume, ['search'], dateRange.end), null);
+});
+
+test('daily trends weight regions, leave reporting gaps, and cap the plotted window', () => {
+  const records = [
+    { ...sample, date: '2026-01-02', requests: 0, errors: 0 },
+    { ...sample, date: '2026-01-03', requests: 1, errors: 1 },
+    { ...sample, date: '2026-01-03', region: 'us-east-1', requests: 99, errors: 0 },
+    { ...sample, date: '2026-01-04', errors: 0 },
+  ];
+  assert.deepEqual(dailyErrorRates(records, '2026-01-01', '2026-01-04'), [
+    { date: '2026-01-01', errorRate: null },
+    { date: '2026-01-02', errorRate: null },
+    { date: '2026-01-03', errorRate: 0.01 },
+    { date: '2026-01-04', errorRate: 0 },
+  ]);
+  const longRange = dailyErrorRates(records, '2026-01-01', '2026-03-30');
+  assert.equal(longRange.length, 30);
+  assert.equal(longRange[0].date, '2026-03-01');
+  assert.equal(longRange.at(-1).date, '2026-03-30');
 });

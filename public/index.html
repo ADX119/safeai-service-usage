@@ -3,117 +3,140 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Review service traffic, reliability, and recorded cost in one dashboard.">
-  <title>Usage overview · Service operations</title>
+  <meta name="description" content="Review service traffic, reliability, and recorded cost.">
+  <title>Service usage · Operations</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="modulepreload" href="/metrics.js">
   <script type="module" src="/dashboard.js"></script>
 </head>
 <body>
-  <header class="masthead">
-    <div class="shell masthead-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span>Service operations</span>
-      </div>
-      <span class="date-range" id="date-range" hidden></span>
-    </div>
-  </header>
-
   <main class="shell">
-    <div class="page-heading">
-      <h1>Usage overview</h1>
-      <div class="filter" id="filter" hidden>
-        <label for="service">Service</label>
-        <div class="select-wrap">
-          <select id="service"><option value="">All services</option></select>
-        </div>
-      </div>
-    </div>
+    <header class="page-header">
+      <h1>Service usage</h1>
+      <p class="date-range" id="date-range" hidden></p>
+    </header>
 
-    <noscript><p class="state">Enable JavaScript to view this dashboard.</p></noscript>
+    <noscript><p class="state">Enable JavaScript to view service usage.</p></noscript>
     <div class="state" id="state" hidden>
       <p id="state-message" role="status"></p>
-      <button id="retry" type="button" hidden>Retry</button>
+      <button id="retry" type="button" class="button" hidden>Retry</button>
     </div>
 
     <div id="dashboard" hidden>
       <p class="sr-only" id="filter-status" role="status"></p>
-      <section class="metrics" aria-label="Usage totals">
-        <div class="metric">
-          <h2>Total requests</h2>
-          <p class="metric-value" id="requests"></p>
-          <p class="metric-detail" id="requests-detail"></p>
-        </div>
-        <div class="metric">
-          <h2>Error rate</h2>
-          <p class="metric-value" id="error-rate"></p>
-          <p class="metric-detail" id="error-detail"></p>
-        </div>
-        <div class="metric">
-          <h2>Recorded cost</h2>
-          <p class="metric-value" id="cost"></p>
-          <p class="metric-detail" id="cost-detail"></p>
-        </div>
-      </section>
-
       <aside class="insight" id="insight" aria-labelledby="insight-title" hidden>
-        <span class="insight-icon" aria-hidden="true">!</span>
         <div>
           <h2 id="insight-title"></h2>
           <p id="insight-detail"></p>
         </div>
+        <a id="insight-link" class="button" data-service=""></a>
       </aside>
 
-      <section class="panel" aria-labelledby="services-title">
-        <div class="panel-heading">
-          <h2 id="services-title">Service breakdown</h2>
-          <p>Ranked by error rate</p>
-        </div>
-        <div class="table-scroll" role="region" aria-label="Service breakdown table" tabindex="0">
-          <table class="services-table">
-            <thead>
-              <tr>
-                <th scope="col">Service</th>
-                <th scope="col" class="numeric">Requests</th>
-                <th scope="col" class="numeric">Errors</th>
-                <th scope="col" class="numeric">Error rate</th>
-                <th scope="col" class="numeric">Recorded cost</th>
-                <th scope="col" class="numeric">Days reported</th>
-              </tr>
-            </thead>
-            <tbody id="services-rows"></tbody>
-          </table>
-        </div>
-      </section>
+      <div class="workspace">
+        <nav class="service-nav" aria-label="Filter by service">
+          <div class="service-nav-header"><span>Services</span><span>Error rate</span></div>
+          <div id="service-links" class="service-links"></div>
+        </nav>
 
-      <details class="panel daily">
-        <summary>
-          <span>Daily records</span>
-          <span class="row-count" id="row-count"></span>
-        </summary>
-        <div class="table-scroll" role="region" aria-label="Daily records table" tabindex="0">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Date</th>
-                <th scope="col">Service</th>
-                <th scope="col">Region</th>
-                <th scope="col" class="numeric">Requests</th>
-                <th scope="col" class="numeric">Errors</th>
-                <th scope="col" class="numeric">p95 (ms)</th>
-                <th scope="col" class="numeric">Recorded cost</th>
-              </tr>
-            </thead>
-            <tbody id="daily-rows"></tbody>
-          </table>
+        <div class="mobile-filter">
+          <label for="service">Service</label>
+          <div class="select-wrap">
+            <select id="service"><option value="">All services</option></select>
+          </div>
         </div>
-      </details>
+
+        <section class="service-view" aria-labelledby="view-title">
+          <div class="view-heading">
+            <h2 id="view-title" tabindex="-1"></h2>
+            <p id="view-coverage"></p>
+          </div>
+
+          <dl class="metrics" aria-label="Usage totals">
+            <div>
+              <dt>Requests</dt>
+              <dd class="metric-value" id="requests"></dd>
+            </div>
+            <div>
+              <dt>Error rate</dt>
+              <dd class="metric-value" id="error-rate"></dd>
+              <dd class="metric-detail" id="error-detail"></dd>
+            </div>
+            <div>
+              <dt>Recorded cost</dt>
+              <dd class="metric-value" id="cost"></dd>
+              <dd class="metric-detail" id="cost-detail"></dd>
+            </div>
+          </dl>
+
+          <section class="trend" aria-labelledby="trend-title">
+            <div class="trend-heading">
+              <h3 id="trend-title">Daily error rate</h3>
+              <p id="trend-peak"></p>
+            </div>
+            <div id="trend-plot" class="chart" role="img"></div>
+            <p id="trend-unavailable" class="trend-note" hidden>No days in this period have a measurable error rate.</p>
+            <p id="trend-note" class="trend-note" hidden>Missing bars indicate days without a measurable error rate.</p>
+          </section>
+
+          <details id="daily" class="disclosure">
+            <summary>
+              <span>Daily records</span>
+              <span class="row-count" id="row-count"></span>
+            </summary>
+            <div class="detail-body">
+              <div class="pagination" id="pagination" hidden>
+                <p id="page-range" role="status"></p>
+                <div class="page-actions">
+                  <button type="button" class="button" id="previous">Previous</button>
+                  <button type="button" class="button" id="next">Next</button>
+                </div>
+              </div>
+              <div class="table-scroll" id="daily-scroll" role="region" aria-label="Daily records table" tabindex="0">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col">Service</th>
+                      <th scope="col">Region</th>
+                      <th scope="col" class="numeric">Requests</th>
+                      <th scope="col" class="numeric">Errors</th>
+                      <th scope="col" class="numeric">Error rate</th>
+                      <th scope="col" class="numeric">p95 (ms)</th>
+                      <th scope="col" class="numeric">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody id="daily-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </details>
+
+          <details id="comparison" class="disclosure">
+            <summary>Compare services</summary>
+            <div class="detail-body table-scroll" role="region" aria-label="Service comparison table" tabindex="0">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Service</th>
+                    <th scope="col" class="numeric">Requests</th>
+                    <th scope="col" class="numeric">Errors</th>
+                    <th scope="col" class="numeric">Error rate</th>
+                    <th scope="col" class="numeric">Recorded cost</th>
+                    <th scope="col" class="numeric">Days reported</th>
+                  </tr>
+                </thead>
+                <tbody id="services-rows"></tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      </div>
     </div>
 
-    <section class="quality" id="quality" aria-labelledby="quality-title" hidden>
-      <h2 id="quality-title">Data quality</h2>
+    <details class="quality disclosure" id="quality" hidden>
+      <summary><span>Data notes</span><span class="row-count" id="quality-count"></span></summary>
       <ul id="quality-notes"></ul>
-    </section>
+    </details>
   </main>
 </body>
 </html>
